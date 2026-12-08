@@ -37,16 +37,23 @@ jobs:
           git archive HEAD -o source.zip
           $out = Join-Path $env:RUNNER_TEMP "galaxy-earth-v$v-win32-x64"
           Expand-Archive -LiteralPath source.zip -DestinationPath $out
-          & (Join-Path $out '准备桌面版.ps1')
-          if ($LASTEXITCODE) { throw 'Preparation failed' }
-          $downloads = [IO.Path]::GetFullPath((Join-Path $out 'downloads'))
-          if (!$downloads.StartsWith([IO.Path]::GetFullPath($out)+[IO.Path]::DirectorySeparatorChar)) { throw 'Invalid cleanup path' }
-          if (Test-Path -LiteralPath $downloads) { Remove-Item -LiteralPath $downloads -Recurse -Force }
+          $baseZip = Join-Path $env:RUNNER_TEMP 'atlas-runtime-base.zip'
+          curl.exe --fail --location --retry 3 --output $baseZip 'https://github.com/lambily555/galaxy-earth/releases/download/v1.1.1/galaxy-earth-v1.1.1-win32-x64.zip'
+          if ($LASTEXITCODE -or (Get-FileHash $baseZip).Hash -ne '5d0bc874a3b07d76b3e3fa2076da9dce46b4b0523be2a6ef53ed686c86d99f10') { throw 'Runtime archive verification failed' }
+          $baseDir = Join-Path $env:RUNNER_TEMP 'atlas-runtime-base'
+          Expand-Archive -LiteralPath $baseZip -DestinationPath $baseDir
+          $base = Join-Path $baseDir 'galaxy-earth-v1.1.1-win32-x64'
+          foreach ($name in @('assets','runtime','vendor','desktop')) {
+            $destination = Join-Path $out $name
+            robocopy (Join-Path $base $name) $destination /E /XC /XN /XO /XD app /NFL /NDL /NJH /NJS
+            if ($LASTEXITCODE -ge 8) { throw "Runtime copy failed: $name" }
+          }
           foreach ($name in @('data','profile','backups','workspace')) { if (Test-Path (Join-Path $out $name)) { throw "Unexpected user data: $name" } }
           $zip = Join-Path $env:RUNNER_TEMP "galaxy-earth-v$v-win32-x64.zip"
           Compress-Archive -LiteralPath $out -DestinationPath $zip
           $installer = Join-Path $env:RUNNER_TEMP "galaxy-earth-setup-$v.exe"
-          $env:MAKENSIS = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          $compiler = Get-Command makensis.exe -ErrorAction SilentlyContinue
+          $env:MAKENSIS = if ($compiler) { $compiler.Source } else { Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe' }
           node scripts/build-installer.cjs $out $installer 'Python世界地图' galaxy-earth 'desktop/Python世界地图.exe' $v
           if ($LASTEXITCODE) { throw 'Installer build failed' }
           @($zip,$installer) | ForEach-Object {
