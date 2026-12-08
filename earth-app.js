@@ -8,8 +8,11 @@ try{const saved=localStorage.getItem('w3-reading-page');if(saved!==null&&Number.
 function entry(id){return state.units[id]||{revision:0,status:'new',parts:[]};}
 function notify(text){$('message').textContent=text;$('message').hidden=false;clearTimeout(notify.timer);notify.timer=setTimeout(()=>$('message').hidden=true,6500);}
 function fail(e){$('saved').textContent='未保存，请保留页面';notify(e.message||String(e));}
-function nextId(){return lessons.find(u=>entry(u.id).status!=='done')?.id||42;}
-function syncWorld(){window.dispatchEvent(new CustomEvent('atlas-progress',{detail:{units:state.units,next:nextId()}}));$('journeyCount').textContent=Object.values(state.units).filter(u=>u.status==='done').length+' / 42 区域已开发';}
+let dailyMapUnits={};
+function mapEntry(id){return dailyMapUnits[id]||{status:'new',parts:[]};}
+function nextId(){return provinces.find(p=>mapEntry(p.id).status!=='done')?.id||34;}
+function syncWorld(){window.dispatchEvent(new CustomEvent('atlas-progress',{detail:{units:dailyMapUnits,next:nextId()}}));$('journeyCount').textContent=Object.values(dailyMapUnits).filter(u=>u.status==='done').length+' / 34 区域已点亮 · 含历史完成记录';}
+async function syncDailyMap(){const [{plans},response,legacy]=await Promise.all([window.dailyLearning.read(),fetch('data/daily-reviews.json').catch(()=>null),window.atlas.load()]);const reviews=response?.ok?await response.json():{};dailyMapUnits=Object.fromEntries(plans.map(p=>[p.provinceId,{status:reviews[p.id]?.completion||legacy.units[p.provinceId]?.status==='done'?'done':'new',parts:[],dailyComplete:!!reviews[p.id]?.completion,legacyComplete:legacy.units[p.provinceId]?.status==='done'} ]));syncWorld();}
 function changed(){if(loading||current===null)return;dirty=true;editVersion++;$('saved').textContent='未保存';clearTimeout(saveTimer);saveTimer=setTimeout(()=>flush().catch(fail),650);}
 function flush(){clearTimeout(saveTimer);if(!dirty||current===null)return saveChain;const version=editVersion,payload={id:current,code:$('code').value,notes:$('notes').value,answer:$('answer').value,parts:[...parts],guided:window.guidedLesson?.snapshotFor(current),lastRun,status:parts.length===4?'done':'learning'};saveChain=saveChain.catch(()=>{}).then(async()=>{payload.revision=entry(payload.id).revision;state=await window.atlas.save(payload);if(version===editVersion&&current===payload.id){dirty=false;$('saved').textContent='已保存';}syncWorld();});return saveChain;}
 window.flushAtlas=async()=>{await flush();if(dirty)await flush();if(dirty)throw Error('还有未保存的内容');return true;};
@@ -32,15 +35,15 @@ async function showChina(){
  $('mapHint').textContent='灰色：尚未学完。定位箭头：当前任务。学完四个细分内容，省份恢复自然色。';
  const project=projectFor([73,18,135,54]),map=mapBase(project),labels=svg('g');
  for(const p of provinces){
-  const area=svg('path',{d:shape(p.polygons,project),class:'map-area '+(entry(p.id).status==='done'?'completed':''),'aria-label':p.name+' 单元'+p.id,'data-province':p.id});
+  const area=svg('path',{d:shape(p.polygons,project),class:'map-area '+(mapEntry(p.id).status==='done'?'completed':''),'aria-label':p.name+' 每日学习'+p.id,'data-province':p.id});
   clickable(area,()=>showProvince(p.id).catch(fail));map.append(area);
   let [x,y]=project(p.center);const offsets={1:[-14,-15],2:[22,10],11:[28,5],12:[-28,10]};if(offsets[p.id]){x+=offsets[p.id][0];y+=offsets[p.id][1];}
   labels.append(svg('text',{x,y,class:'map-label'},p.name.replace(/省|市|特别行政区|壮族自治区|维吾尔自治区|回族自治区|自治区/g,'')));
  }
  map.append(labels);const p=provinces[Math.min(nextId(),34)-1],[x,y]=project(p.center);map.append(svg('text',{x,y:y-33,class:'map-label'},'▼ 每日任务'));
 }
-function completedAreas(id){const p=provinces[id-1],v=entry(id);return !p?[]:v.status==='done'?[p]:cityStops(p).filter((c,i)=>(v.parts||[]).includes(i));}
-function cityComplete(id,name){return entry(id).status==='done'||completedAreas(id).some(c=>c.name===name);}
+function completedAreas(id){const p=provinces[id-1];return p&&mapEntry(id).status==='done'?[p]:[];}
+function cityComplete(id,name){return mapEntry(id).status==='done';}
 async function showProvince(id){if(id>34){notify('周边地图尚未开发，后续再来拓展。课程已预留在完整路线中。');return;}await view('atlasView');current=id;const p=provinces[id-1],u=lessons[id-1],stops=cityStops(p);$('mapTitle').textContent=p.name+' / '+u.title;$('mapCrumb').textContent='亚洲 / 中国 / 单元 '+id;$('upMap').hidden=false;$('mapHint').textContent='点击市／区进入细分内容。'+(entry(id).status==='done'?'这个单元已学完，仍可回看。':'完成四站后，整片省份恢复自然色。');const project=projectFor(p.bbox),map=mapBase(project);for(const c of p.cities){if(!c.polygons.length)continue;const area=svg('path',{d:shape(c.polygons,project),class:'map-area '+(cityComplete(id,c.name)?'completed':''),'data-city':c.name});map.append(area);}if(!p.cities.some(c=>c.polygons.length))map.append(svg('path',{d:shape(p.polygons,project),class:'map-area '+(entry(id).status==='done'?'completed':'')}));stops.forEach((c,i)=>{const [x,y]=project(c.center),g=svg('g',{class:'city-pin '+((entry(id).parts||[]).includes(i)?'completed':''),'data-part':i,'aria-label':c.name+' '+partNames[i]});g.append(svg('circle',{cx:x,cy:y,r:12}),svg('text',{x,y:y+5},String(i+1)),svg('text',{x,y:y+33},c.name+((entry(id).parts||[]).includes(i)?' · 已学完':'')),svg('text',{x,y:y+54},partNames[i]));clickable(g,()=>openLesson(id,i).catch(fail));map.append(g);});}
 function resultHTML(stdout){const lines=stdout.trim().split('\n');if(lines.length>1&&/\s{2,}/.test(lines[0])){const rows=lines.map(l=>l.trim().split(/\s{2,}/));if(rows.every(r=>r.length===rows[0].length))return '<div class="result-table"><table><thead><tr>'+rows[0].map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.slice(1).map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';}return '<pre>'+esc(stdout)+'</pre>';}
 function introHTML(){
@@ -110,7 +113,19 @@ const routeW3=w3Button.cloneNode(true);routeW3.id='routeW3Main';routeW3.onclick=
 $('spaceMenu').insertBefore(learningLinks,$('about'));learningLinks.addEventListener('click',e=>{const button=e.target.closest('[data-learning-site]');if(button)window.learningSites.open(button.dataset.learningSite).catch(fail);});
 window.addEventListener('keydown',e=>{if(e.ctrlKey&&e.key.toLowerCase()==='s'){e.preventDefault();flush().catch(fail);}if(e.key==='Escape'){e.preventDefault();window.atlas.close().catch(fail);}if(e.key==='Tab'&&!e.defaultPrevented&&!e.target.matches('input,textarea,[contenteditable=true]')){e.preventDefault();window.dispatchEvent(new CustomEvent('atlas-planet',{detail:'jupiter'}));}if(e.key==='F2'){e.preventDefault();window.dispatchEvent(new CustomEvent('atlas-planet',{detail:'saturn'}));}if(e.key==='Home'&&!e.target.matches('input,textarea,[contenteditable=true]')){e.preventDefault();window.dispatchEvent(new CustomEvent('atlas-planet',{detail:'earth'}));}});
 window.earthUI={completedAreas,cityComplete,showProvince,showChina,showRoute,view,notify,nextId,entry,syncWorld,changed,runSource,openW3:async index=>{introPage=index;await openLesson(1,0);},mapContext:()=>({province:$('upMap').hidden?null:current})};
-window.earthUI.openPractice=id=>openLesson(id,2);
+window.earthUI.openLegacyPractice=id=>openLesson(id,2);
+window.earthUI.mapEntry=mapEntry;
+window.earthUI.syncDailyMap=syncDailyMap;
+syncDailyMap().catch(fail);
+window.addEventListener('focus',()=>syncDailyMap().catch(fail));
+setInterval(()=>{if(!document.hidden)syncDailyMap().catch(fail);},30000);
+document.getElementById('flatMap').addEventListener('click',e=>{if(e.target.closest('.city-pin')){e.preventDefault();e.stopImmediatePropagation();window.pythonDaily.openProvince(current).catch(fail);}},true);
+const openCurrentTextbook=async()=>{const {plan}=await window.dailyLearning.read();await window.earthUI.openW3(plan.chapter);};
+for(const button of [w3Button,routeW3]){
+ button.textContent='W3基础教材 · 当前章节';
+ button.onclick=()=>openCurrentTextbook().catch(fail);
+}
+window.earthUI.openPractice=id=>window.pythonDaily.openProvince(id);
 const dailyScript=document.createElement('script');dailyScript.src='daily-learning.js';document.head.append(dailyScript);
 (async()=>{try{state=await window.atlas.load();syncWorld();}catch(e){$('sceneLoading').textContent='学习记录读取失败，请保留文件并联系修复。';notify(e.message);}})();
 })();

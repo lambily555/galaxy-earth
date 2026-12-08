@@ -42,4 +42,5 @@ const route=[
  ['Python String Formatting · 字符串格式化','python_string_formatting.asp','整理格式化写法，再用于业务结果展示。']
 ];
 for(const [title,path,note]of route)chapter(title,path,'<p>'+note+'</p><p>本页为阅读导引。请打开对应W3章节，依照页面及其子目录学习和运行示例；这里不声称已经完整翻译该章，也不自动标记学完。业务课程仅作补充，不替代基础章节。</p>');
+for(const [title,path]of [['Python None · 空值','python_none.asp'],['Python User Input · 用户输入','python_user_input.asp'],['Python VirtualEnv · 虚拟环境','python_virtualenv.asp'],['Python OOP · 面向对象','python_oop.asp'],['Python Classes/Objects · 类与对象','python_classes.asp']])chapter(title,path,'<p>按W3顺序阅读正文和子章节，先理解例子再改写；本页是原创阅读指引，不是教材全文。需终端交互或安装环境的例子先由教练讲解，在VS Code执行，不直接放入App非交互运行器。</p>');
 if(typeof window!=='undefined')window.ATLAS_BEGINNER_INTRO=beginnerIntro;else module.exports=beginnerIntro;

@@ -1,0 +1,62 @@
+name: Check and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node check-public.cjs
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+      - name: Prepare clean portable application
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$v") { throw 'Version mismatch' }
+          git archive HEAD -o source.zip
+          $out = Join-Path $env:RUNNER_TEMP "galaxy-earth-v$v-win32-x64"
+          Expand-Archive -LiteralPath source.zip -DestinationPath $out
+          & (Join-Path $out '准备桌面版.ps1')
+          if ($LASTEXITCODE) { throw 'Preparation failed' }
+          $downloads = [IO.Path]::GetFullPath((Join-Path $out 'downloads'))
+          if (!$downloads.StartsWith([IO.Path]::GetFullPath($out)+[IO.Path]::DirectorySeparatorChar)) { throw 'Invalid cleanup path' }
+          if (Test-Path -LiteralPath $downloads) { Remove-Item -LiteralPath $downloads -Recurse -Force }
+          foreach ($name in @('data','profile','backups','workspace')) { if (Test-Path (Join-Path $out $name)) { throw "Unexpected user data: $name" } }
+          $zip = Join-Path $env:RUNNER_TEMP "galaxy-earth-v$v-win32-x64.zip"
+          Compress-Archive -LiteralPath $out -DestinationPath $zip
+          $installer = Join-Path $env:RUNNER_TEMP "galaxy-earth-setup-$v.exe"
+          $env:MAKENSIS = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          node scripts/build-installer.cjs $out $installer 'Python世界地图' galaxy-earth 'desktop/Python世界地图.exe' $v
+          if ($LASTEXITCODE) { throw 'Installer build failed' }
+          @($zip,$installer) | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_).Hash.ToLower())  $([IO.Path]::GetFileName($_))"
+          } | Set-Content (Join-Path $env:RUNNER_TEMP 'SHA256SUMS.txt') -Encoding utf8
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:GITHUB_REF_NAME.TrimStart('v')
+          gh release create $env:GITHUB_REF_NAME "$env:RUNNER_TEMP/galaxy-earth-v$v-win32-x64.zip" "$env:RUNNER_TEMP/galaxy-earth-setup-$v.exe" "$env:RUNNER_TEMP/SHA256SUMS.txt" --verify-tag --title "Galaxy Earth $env:GITHUB_REF_NAME" --generate-notes
+          if ($LASTEXITCODE) { throw 'Upload failed' }

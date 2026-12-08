@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,ipcMain,Menu,dialog}=require('electron'),fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
+const {app,BrowserWindow,ipcMain,Menu,dialog,net,shell}=require('electron'),fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
 const root=path.resolve(__dirname,'../../..');const qa=process.argv.includes('--atlas-qa');const dataRoot=qa?path.join(root,'qa','desktop-session-'+process.pid):root;
 fs.mkdirSync(path.join(dataRoot,'profile'),{recursive:true});app.setPath('userData',path.join(dataRoot,'profile'));app.setPath('sessionData',path.join(dataRoot,'profile'));app.setPath('logs',path.join(dataRoot,'profile','logs'));app.setName('Python世界地图');app.setAppUserModelId('local.python.learning.atlas');
 const store=require('./store.cjs')(dataRoot);let win,running=null,closing=false;
@@ -13,6 +13,14 @@ if(!app.requestSingleInstanceLock())app.quit();else{
   Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'编辑',submenu:[{role:'undo',label:'撤销'},{role:'redo',label:'重做'},{type:'separator'},{role:'cut',label:'剪切'},{role:'copy',label:'复制'},{role:'paste',label:'粘贴'},{role:'selectAll',label:'全选'}]},{label:'查看',submenu:[{role:'togglefullscreen',label:'全屏'},{role:'resetZoom',label:'实际字号'},{role:'zoomIn',label:'放大字号'},{role:'zoomOut',label:'缩小字号'}]}]));
   win=new BrowserWindow({width:1480,height:980,minWidth:850,minHeight:650,show:!qa,fullscreen:!qa,frame:false,title:'Python世界地图',backgroundColor:'#03060d',autoHideMenuBar:true,icon:path.join(root,'app-icon.ico'),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,spellcheck:false,backgroundThrottling:!qa,offscreen:qa}});
   const trusted=event=>{if(event.sender!==win.webContents)throw Error('来源无效');};
+  if(!qa)win.webContents.once('did-finish-load',async()=>{
+   try{
+    const release=await require('./release-update.cjs')(net.fetch,app.getVersion());
+    if(!release||win.isDestroyed())return;
+    const result=await dialog.showMessageBox(win,{type:'info',message:'发现新版 '+release.tag,detail:'打开 GitHub 发布页查看安装包。',buttons:['打开发布页','稍后'],defaultId:0,cancelId:1});
+    if(result.response===0)await shell.openExternal(release.url);
+   }catch(error){console.warn('软件更新检查失败',error.message);}
+  });
   ipcMain.handle('atlas:learning-stats',(event,p)=>{trusted(event);return p?learningStats.act(p):learningStats.read();});
   ipcMain.handle('atlas:load',event=>{trusted(event);return store.read();});
   ipcMain.handle('atlas:daily-learning',(event,p)=>{trusted(event);return dailyLearning(p);});

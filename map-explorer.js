@@ -51,7 +51,7 @@ async function render(){
  for(let index=0;index<s.features.length;index++){const f=s.features[index],item=plan.items[index];
   if(index&&index%20===0){await new Promise(resolve=>setTimeout(resolve,0));if(version!==renderVersion||token!==request||s!==stack.at(-1))return;}
   const path=document.createElementNS(NS,'path');path.setAttribute('d',item.d);path.setAttribute('fill-rule','evenodd');path.setAttribute('class','map-area');path.setAttribute('tabindex','0');path.setAttribute('aria-label',name(f));if(f.properties.ADM0_A3)path.dataset.iso=f.properties.ADM0_A3;
-  const province=f.properties.province||provinces.find(p=>s.iso==='CHN'&&p.name===(s.chinaProvince||s.title));if(province){const done=f.properties.province?ui.entry(province.id).status==='done':ui.cityComplete(province.id,f.properties.name);path.dataset.learningComplete=String(done);if(done)path.style.fill='#5d9284';}
+  const province=f.properties.province||provinces.find(p=>s.iso==='CHN'&&p.name===(s.chinaProvince||s.title));if(province){const done=f.properties.province?ui.mapEntry(province.id).status==='done':ui.cityComplete(province.id,f.properties.name);path.dataset.learningComplete=String(done);if(done)path.style.fill='#5d9284';}
   const info=details(f),hoverName=f.properties.ADM0_A3==='CHN'?'中华人民共和国':info.translated&&info.name!==info.original?info.name+'（'+info.original+'）':info.translated?info.name:info.name+'（中文待核实）';path.dataset.original=info.original;
   const title=document.createElementNS(NS,'title');title.textContent=hoverName;path.append(title);
   const select=()=>enter(f).catch(error),hoverFeature=e=>{hover=f;$('geoHint').textContent=hoverName+' · 点击或滚轮放大进入；向后滚动返回';geoHover.textContent=hoverName;geoHover.hidden=false;const b=path.getBoundingClientRect();geoHover.style.left=Math.min(innerWidth-260,Math.max(12,e?.clientX||b.x+b.width/2))+12+'px';geoHover.style.top=Math.max(12,Math.min(innerHeight-60,e?.clientY||b.y))+16+'px';};
@@ -106,6 +106,18 @@ async function open(lon,lat){await ready;const c=Object.keys(continents).find(c=
 const ready=Promise.all(['assets/countries.geojson','assets/continents.geojson'].map(url=>fetch(url).then(r=>{if(!r.ok)throw Error('世界地图未安装');return r.json();}))).then(([data,regions])=>{const china=data.features.find(f=>f.properties.ADM0_A3==='CHN'),taiwan=data.features.find(f=>f.properties.ADM0_A3==='TWN');countries=data.features.filter(f=>f!==taiwan);if(china&&taiwan)china.geometry={type:'MultiPolygon',coordinates:[...polygons(china),...polygons(taiwan)]};continentMaps=window.ATLAS_MAP_GEOMETRY.continentalMaps(countries,regions.features);});
 ready.catch(error);$('geoBack').onclick=()=>back().catch(error);$('geoHome').onclick=()=>{request++;loading=false;cancelGeometry();clearStatus();geoHover.hidden=true;stack.length=0;ui.view('spaceView').catch(error);};
 window.addEventListener('atlas-view',e=>{if(e.detail!=='exploreView'){request++;loading=false;cancelGeometry();clearStatus();geoHover.hidden=true;}});
+window.addEventListener('atlas-progress',()=>{
+ const s=stack.at(-1);
+ if(main.hidden||!s||loading||rendering)return;
+ const province=provinces.find(p=>s.iso==='CHN'&&p.name===(s.chinaProvince||s.title));
+ $('geoMap').querySelectorAll('path.map-area').forEach((element,index)=>{
+  const region=s.features[index]?.properties.province||province;
+  if(!region)return;
+  const done=ui.mapEntry(region.id).status==='done';
+  element.dataset.learningComplete=String(done);
+  element.style.fill=done?'#5d9284':'';
+ });
+});
  function animateBox(){const svg=$('geoMap'),v=svg.viewBox.baseVal,values=[v.x,v.y,v.width,v.height].map((n,i)=>n+(box[i]-n)*.3);svg.setAttribute('viewBox',values.join(' '));if(values.some((n,i)=>Math.abs(n-box[i])>.1))frame=requestAnimationFrame(animateBox);else{svg.setAttribute('viewBox',box.join(' '));drawLabels();}}
  $('geoWrap').addEventListener('wheel',e=>{
   e.preventDefault();if(loading||rendering||performance.now()<gate)return;const s=stack.at(-1);if(!s)return;

@@ -1,11 +1,20 @@
 'use strict';
-const fs=require('node:fs'),path=require('node:path'),plan=require('./daily-plan.cjs');
+const fs=require('node:fs'),path=require('node:path'),catalog=require('./daily-plans.cjs');
 module.exports=root=>{
  const file=path.join(root,'data','daily-learning.json');
  const read=()=>fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{revision:0,days:{}};
  return p=>{
   const state=read();
-  if(!p)return {plan,state};
+  let id=p?.id;
+  if(!id){
+   const reviewFile=path.join(root,'data','daily-reviews.json');
+   const reviews=fs.existsSync(reviewFile)?JSON.parse(fs.readFileSync(reviewFile,'utf8')):{};
+   const start=catalog.plans.findIndex(v=>v.id===catalog.currentId);
+   id=catalog.plans.slice(Math.max(start,0)).find(v=>!reviews[v.id]?.completion)?.id||catalog.plans.at(-1).id;
+  }
+  const plan=catalog.plans.find(v=>v.id===id);
+  if(!plan)throw Error('该省市每日课程尚未编排，请先继续当前W3章节。');
+  if(!p||p.action==='read')return {plan,state,plans:catalog.plans};
   if(p.id!==plan.id||p.revision!==state.revision)throw Error('每日记录已有更新，请保留当前答案并重新打开安排后合并。');
   if(!['learning','self-completed'].includes(p.status))throw Error('无效学习状态');
   const answers={};for(const q of plan.questions){answers[q.id]=String(p.answers?.[q.id]??'');if(answers[q.id].length>100000)throw Error('答案过长，请先导出保留。');}
